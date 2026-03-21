@@ -11,12 +11,14 @@ Teensy 4.0          KAmod Level Shift x4      Wheelwriter
                      (3.3V <-> 5V)
 Pin 6  (GPIO) ----> CH1_LV   CH1_HV ---->     (spare)
 Pin 7  (RX2)  <---- CH2_LV   CH2_HV <----     \
-Pin 8  (TX2)  ----> CH3_LV   CH3_HV ---->      > BUS
-Pin 9  (GPIO) ----> CH4_LV   CH4_HV ---->     (spare)
+Pin 8  (TX2)  ----> CH3_LV   CH3_HV ---->      > BUS (pin 5)
+Pin 9  (GPIO) <---- CH4_LV   CH4_HV <----     /
 3.3V ------------>  LV
 GND  ------------>  GND       GND  <--------  GND
                                HV  <--------  +5V
 ```
+
+Pin 9 (BUS_PIN) is used as GPIO input to monitor bus idle/busy state for bus arbitration.
 
 ## Wheelwriter Option Interface Connector
 
@@ -31,44 +33,22 @@ Pin 5:  BUS (serial data, 5V open-collector)
 Pin 6-10: unused for this project
 ```
 
-## Connection Phases
+## Current Configuration: Option Interface
 
-### Phase 1: Extension Port
+Connect to the Option Interface connector. All three level shifter channels (CH2, CH3, CH4) connect to the same BUS line. Separate TX/RX pins — no single-wire mode needed.
 
-Connect to the Option Interface connector. Single-wire half-duplex — listen and send on the same BUS line.
-
-- **Pin 8 (TX2)** through level shifter to BUS (pin 5)
-- LPUART4 single-wire mode (one pin for both TX and RX)
-- Pin 8 configured as `OUTPUT_OPENDRAIN`
+- **Pin 8 (TX2)** → CH3 → BUS: transmit commands to Motor Control Board
+- **Pin 7 (RX2)** ← CH2 ← BUS: receive ACKs, responses, and keyboard traffic
+- **Pin 9 (GPIO)** ← CH4 ← BUS: monitor bus idle/busy state (digitalRead)
 
 ```cpp
 Serial2.begin(187500, SERIAL_9N1);
-LPUART4_CTRL |= LPUART_CTRL_LOOPS | LPUART_CTRL_RSRC;
-pinMode(8, OUTPUT_OPENDRAIN);
+pinMode(9, INPUT);  // BUS_PIN for bus monitoring
 ```
 
-Direction control:
-```cpp
-LPUART4_CTRL |= LPUART_CTRL_TXDIR;   // transmit
-LPUART4_CTRL &= ~LPUART_CTRL_TXDIR;  // receive
-```
+On a shared bus, the sender sees its own transmission on RX (echo). The firmware handles this by reading two words after each send: first the echo (discarded), then the ACK/response.
 
-Open question: can keyboard input be read via the extension port? Needs testing.
-
-### Phase 2: Inline (bus break)
-
-Cut the bus between keyboard PCB and Motor Control Board. Teensy sits in the middle:
-
-```
-Keyboard PCB ----> CH2 ----> Pin 7 (RX2)   [listen to keyboard]
-Pin 8 (TX2) ----> CH3 ----> Motor Control   [send to printer]
-```
-
-- Standard Serial2 TX/RX mode (no single-wire, no register tricks)
-- Can intercept, modify, or inject commands
-- Two level shifter channels, two spare
-
-Firmware change: remove single-wire config, switch to normal duplex.
+Keyboard input is successfully read via the Option Interface — the bus monitor state machine decodes typewriter keystrokes into ASCII.
 
 ## Serial Configuration
 

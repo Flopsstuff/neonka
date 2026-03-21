@@ -60,14 +60,34 @@ UART0_C3 &= ~UART_C3_TXDIR;
 - TX must be software-inverted (MCU HIGH -> MOSFET ON -> bus LOW)
 - Sender sees own transmission on RX (must ignore/expect echo)
 
-### Approach 3: Teensy 4.0 LPUART Single-Wire
+### Approach 3: Separate TX/RX via Level Shifter (current TKB approach)
+
+Both TX and RX connect to the same BUS line through separate bidirectional level shifter channels. Standard UART mode — no single-wire register tricks.
+
+```cpp
+Serial2.begin(187500, SERIAL_9N1);
+pinMode(9, INPUT);  // GPIO bus monitor
+```
+
+Send protocol (per word):
+1. Wait bus idle (pin 9 HIGH)
+2. Flush stale RX data
+3. `write9bit(word)` + `flush()` (wait TX complete)
+4. `read()` — echo (own transmission, discard)
+5. `read()` — ACK/response from Motor Control Board
+
+The RX flush before each send prevents desync cascade: if a previous ACK read timed out, the stale byte is cleared before the next transaction.
+
+A third level shifter channel (pin 9) monitors the bus as GPIO for bus arbitration.
+
+### Approach 4: Teensy 4.0 LPUART Single-Wire
 
 Teensy 4.0 LPUART supports single-wire half-duplex natively via LPUART CTRL register:
 - `CTRL[LOOPS]` = 1, `CTRL[RSRC]` = 1 for single-wire mode
 - `CTRL[TXDIR]` to switch direction
 - Registers: `LPUART4_CTRL` (for Serial2), etc.
 
-**TODO:** Verify exact register addresses and test on Teensy 4.0.
+Not used in the current firmware — separate TX/RX via level shifter (Approach 3) works well.
 
 ## TX Signal Inversion
 

@@ -34,7 +34,8 @@ neonka/
 │   └── platformio.ini    # PlatformIO configuration
 ├── scripts/              # Build and utility scripts
 ├── docs/                 # Wheelwriter protocol documentation
-├── ref/                  # Reference projects (IBM_Wheelwriter_Teletype)
+├── hardware/             # Wiring diagrams and pinouts
+├── ref/                  # Reference projects (IBM_Wheelwriter_Teletype, wheelwriter-interface)
 └── .vscode/              # IDE configuration (tasks, launch, settings)
 ```
 
@@ -76,7 +77,11 @@ If the IDE shows no autocomplete or reports `Arduino.h file not found`, regenera
 
 ## Status
 
-Early development. Current firmware monitors pins 6-9 (INPUT_PULLUP) and reports state changes over serial.
+Working TTY firmware:
+- **Print from computer:** send text over USB serial → typewriter prints it (full ASCII, CR/LF, tab, backspace)
+- **Read from typewriter:** bus monitor decodes keystrokes from the typewriter keyboard → echoed to USB serial
+- **Reliable bus protocol:** status polling before each command, RX flush to prevent desync, retry on failure
+- **4 KB input buffer** with USB drain during bus operations — handles fast typing and text paste
 
 ## Documentation
 
