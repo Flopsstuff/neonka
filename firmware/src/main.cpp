@@ -81,9 +81,7 @@ static void busProcess(uint16_t word) {
         break;
     case BS_CMD:
         bsCmd = word & 0xFF;
-        if (bsCmd == 0x03 || bsCmd == 0x06) {
-            bsState = BS_DATA1;
-        } else if (bsCmd == 0x05) {
+        if (bsCmd == 0x03 || bsCmd == 0x06 || bsCmd == 0x05) {
             bsState = BS_DATA1;
         } else {
             bsState = BS_IDLE;
@@ -94,9 +92,8 @@ static void busProcess(uint16_t word) {
         if (bsCmd == 0x03 || bsCmd == 0x06) {
             bsState = BS_DATA2;
         } else if (bsCmd == 0x05) {
-            // Vertical movement
             if ((bsData1 & 0x80) && (bsData1 & 0x7F) == ULINES) {
-                Serial.println();  // LF
+                Serial.println();
             }
             bsState = BS_IDLE;
         } else {
@@ -106,19 +103,17 @@ static void busProcess(uint16_t word) {
     case BS_DATA2: {
         uint8_t data2 = word & 0xFF;
         if (bsCmd == 0x03) {
-            // Type character: bsData1 = wheel code, data2 = usteps
             if (bsData1 <= 96) {
                 char ch = wheel2ascii[bsData1];
                 if (ch) Serial.print(ch);
             }
         } else if (bsCmd == 0x06) {
-            // Horizontal move: bsData1 = dir|hi, data2 = lo
             bool right = bsData1 & 0x80;
             if (right) {
                 uint16_t usteps = ((bsData1 & 0x07) << 8) | data2;
                 if (usteps == USPACES) Serial.print(' ');
             } else {
-                Serial.print('\r');  // carriage return (move left)
+                Serial.print('\r');
             }
         }
         bsState = BS_IDLE;
@@ -205,7 +200,16 @@ static void wwLineFeed() {
 }
 
 static void wwCR() {
-    if (hPos > 0) wwMove(false, hPos);
+    // Replicate real C Rtn sequence: 0x0D,0x07 then move left
+    wwWaitReady();
+    uint16_t crNotify[] = {0x00D, 0x007};
+    wwCmd(crNotify, 2);
+    if (hPos > 0) {
+        wwMove(false, hPos);
+    } else {
+        // Real typewriter sends RIGHT 0 when already at left margin
+        wwMove(true, 0);
+    }
     hPos = 0;
 }
 
