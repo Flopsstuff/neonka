@@ -1,3 +1,7 @@
 {
-  "C_Cpp.default.compileCommands": "${workspaceFolder}/firmware/compile_commands.json"
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/firmware/compile_commands.json",
+  "clangd.arguments": [
+    "--compile-commands-dir=${workspaceFolder}/firmware",
+    "--extra-arg=-D__BSD_VISIBLE=0"
+  ]
 }

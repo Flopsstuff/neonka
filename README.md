@@ -75,6 +75,15 @@ If the IDE shows no autocomplete or reports `Arduino.h file not found`, regenera
 ./scripts/compiledb.sh
 ```
 
+If `clangd` reports false errors like `'stdlib.h' file not found` or random/newlib declaration conflicts, add this to `.vscode/settings.json`:
+
+```json
+"clangd.arguments": [
+  "--compile-commands-dir=${workspaceFolder}/firmware",
+  "--extra-arg=-D__BSD_VISIBLE=0"
+]
+```
+
 ## Status
 
 Working TTY firmware:
