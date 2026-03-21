@@ -10,18 +10,20 @@
 #define USPACES    10               // microspaces per char (12 cpi Elite)
 #define ULINES     16               // microlines per line (12 cpi)
 #define ACK_TIMEOUT_US  2000        // ACK wait timeout in microseconds
+#define SEND_RETRIES 3
+#define CMD_RETRIES  2
 
 // --- Input buffer (ring buffer) ---
-#define BUF_SIZE 256
+#define BUF_SIZE 4096
 static char     buf[BUF_SIZE];
-static uint8_t  bufHead = 0;
-static uint8_t  bufTail = 0;
+static uint16_t bufHead = 0;
+static uint16_t bufTail = 0;
 
+static bool bufFull() { return ((bufHead + 1) % BUF_SIZE) == bufTail; }
 static bool bufPut(char c) {
-    uint8_t next = (bufHead + 1) % BUF_SIZE;
-    if (next == bufTail) return false;
+    if (bufFull()) return false;
     buf[bufHead] = c;
-    bufHead = next;
+    bufHead = (bufHead + 1) % BUF_SIZE;
     return true;
 }
 static bool bufEmpty() { return bufHead == bufTail; }
@@ -124,84 +126,129 @@ static void busProcess(uint16_t word) {
 
 static uint16_t hPos = 0;
 static String rebootBuf;
+static uint32_t droppedUsbChars = 0;
 
 // --- Drain USB serial into buffer ---
 static void drainUSB() {
-    while (Serial.available()) {
-        bufPut(Serial.read());
+    while (Serial.available() && !bufFull()) {
+        if (!bufPut(Serial.read())) droppedUsbChars++;
     }
 }
 
 // --- Bus helpers ---
 
-static uint16_t wwRead() {
+#define BUS_PIN 9   // GPIO to monitor BUS state (via level shifter CH4)
+
+// Read one 9-bit word from bus UART, with timeout
+static uint16_t wwRead(unsigned long timeout_us = 5000) {
     unsigned long t0 = micros();
     while (!WW_SERIAL.available()) {
-        if (micros() - t0 > ACK_TIMEOUT_US) return 0xFFFF;
+        if (micros() - t0 > timeout_us) return 0xFFFF;
     }
     return WW_SERIAL.read();
 }
 
-// Send 9-bit word: flush stale RX, send, read echo + ACK.
+// Send 9-bit word, read echo + ACK (like wheelwriter-interface approach)
+// 1. Wait bus idle (HIGH)
+// 2. Flush stale RX data (prevents desync cascade from previous timeouts)
+// 3. Send word, wait TX complete
+// 4. Read echo (our own transmission on shared bus, discard)
+// 5. Read ACK/response from Motor Control Board
 static uint16_t wwSend(uint16_t word) {
+    // Wait for bus idle before transmitting
+    unsigned long t0 = micros();
+    while (digitalRead(BUS_PIN) == LOW) {
+        if (micros() - t0 > 5000) break;
+    }
+    // Flush stale RX data — breaks desync cascade
     while (WW_SERIAL.available()) WW_SERIAL.read();
+    // Send word and wait for TX to fully complete
     WW_SERIAL.write9bit(word);
-    wwRead();           // echo
-    return wwRead();    // ACK/response
+    WW_SERIAL.flush();
+    // Read echo (available immediately after TX — same shared bus)
+    wwRead();
+    // Read ACK/response from MCB
+    return wwRead();
 }
 
-static uint16_t wwCmd(const uint16_t *words, uint8_t count) {
-    wwSend(0x121);
-    uint16_t resp = 0;
-    for (uint8_t i = 0; i < count; i++) {
-        resp = wwSend(words[i]);
-    }
-    return resp;
-}
-
-static uint16_t wwStatus() {
-    uint16_t cmd[] = {0x00B};
-    return wwCmd(cmd, 1);
-}
-
-static void wwWaitReady() {
-    for (int i = 0; i < 100; i++) {
+static bool wwSendReliable(uint16_t word, uint16_t &resp) {
+    for (uint8_t attempt = 0; attempt < SEND_RETRIES; attempt++) {
+        resp = wwSend(word);
+        if (resp != 0xFFFF) return true;
         drainUSB();
-        uint16_t s = wwStatus();
-        if (s == 0x00) return;
-        delayMicroseconds(500);
+        delayMicroseconds(300);
     }
+    return false;
+}
+
+// Poll Motor Control Board until ready (status 0x00)
+static bool wwWaitReady(unsigned long timeout_ms = 1000) {
+    unsigned long t0 = millis();
+    do {
+        wwSend(0x121);
+        uint16_t st = wwSend(0x0B);
+        if (st == 0x00) return true;
+        drainUSB();
+        delay(1);
+    } while (millis() - t0 < timeout_ms);
+    return false;
+}
+
+static bool wwCmd(const uint16_t *words, uint8_t count) {
+    for (uint8_t cmdAttempt = 0; cmdAttempt < CMD_RETRIES; cmdAttempt++) {
+        if (!wwWaitReady()) continue;
+
+        uint16_t resp = 0;
+        if (!wwSendReliable(0x121, resp)) continue;
+
+        bool ok = true;
+        for (uint8_t i = 0; i < count; i++) {
+            if (!wwSendReliable(words[i], resp)) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok) return true;
+
+        drainUSB();
+        delay(1);
+    }
+    return false;
+}
+
+// Drain USB + brief pause; actual ready-wait is in wwWaitReady()
+static void wwWait() {
+    drainUSB();
 }
 
 // --- Wheelwriter commands ---
 
 static void wwType(uint8_t wheelCode, uint8_t usteps) {
-    wwWaitReady();
     uint16_t cmd[] = {0x003, wheelCode, usteps};
     wwCmd(cmd, 3);
     hPos += usteps;
+    wwWait();
 }
 
 static void wwMove(bool right, uint16_t usteps) {
     if (usteps == 0) return;
-    wwWaitReady();
     uint8_t dirHi = right ? 0x80 : 0x00;
     dirHi |= (usteps >> 8) & 0x07;
     uint16_t cmd[] = {0x006, (uint16_t)dirHi, (uint16_t)(usteps & 0xFF)};
     wwCmd(cmd, 3);
     if (right) hPos += usteps;
     else       hPos = (hPos > usteps) ? hPos - usteps : 0;
+    wwWait();
 }
 
 static void wwLineFeed() {
-    wwWaitReady();
     uint16_t cmd[] = {0x005, (uint16_t)(0x80u | ULINES)};
     wwCmd(cmd, 2);
+    wwWait();
 }
 
 static void wwCR() {
     // Replicate real C Rtn sequence: 0x0D,0x07 then move left
-    wwWaitReady();
     uint16_t crNotify[] = {0x00D, 0x007};
     wwCmd(crNotify, 2);
     if (hPos > 0) {
@@ -241,9 +288,9 @@ static void processChar(char c) {
             Serial.print("\b \b");  // echo backspace
         }
     } else if (c == 0x07) {
-        wwWaitReady();
         uint16_t cmd[] = {0x007};
         wwCmd(cmd, 1);
+        wwWait();
     }
 }
 
@@ -251,6 +298,7 @@ static void processChar(char c) {
 
 void setup() {
     pinMode(13, OUTPUT);
+    pinMode(BUS_PIN, INPUT);
     Serial.begin(115200);
     WW_SERIAL.begin(WW_BAUD, SERIAL_9N1);
     buildWheel2Ascii();
@@ -267,7 +315,7 @@ void setup() {
 
 void loop() {
     // Drain USB serial into buffer + check REBOOT
-    while (Serial.available()) {
+    while (Serial.available() && !bufFull()) {
         char c = Serial.read();
         if (c == '\n' || c == '\r') {
             rebootBuf.trim();
@@ -281,7 +329,7 @@ void loop() {
         } else {
             rebootBuf += c;
         }
-        bufPut(c);
+        if (!bufPut(c)) droppedUsbChars++;
     }
 
     // Process one buffered character (send to typewriter + echo)
@@ -293,6 +341,11 @@ void loop() {
         // Idle — monitor bus traffic from typewriter keyboard
         while (WW_SERIAL.available()) {
             busProcess(WW_SERIAL.read());
+        }
+        if (droppedUsbChars > 0) {
+            Serial.print("\n[WARN] Dropped USB chars: ");
+            Serial.println(droppedUsbChars);
+            droppedUsbChars = 0;
         }
     }
 }
