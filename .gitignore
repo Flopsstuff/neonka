@@ -35,3 +35,13 @@ ref/
 # PlatformIO cache
 firmware/.cache/
 firmware/compile_commands.json
+# Machine-specific LLM notes
+llm/LOCAL.md
+
+# Local LLM stand: model, llama-server binary, server log
+llm/models/
+llm/bin/
+llm/server.log
+
+# Book text (copyrighted, keep out of the public repo)
+llm/books/

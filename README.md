@@ -33,6 +33,8 @@ neonka/
 │   ├── src/main.cpp      # Main source file
 │   └── platformio.ini    # PlatformIO configuration
 ├── scripts/              # Build and utility scripts
+├── host/                 # Host-side programs (ask.py — local LLM stand)
+├── llm/                  # LLM persona, model evaluation, context notes
 ├── docs/                 # Wheelwriter protocol documentation
 ├── hardware/             # Wiring diagrams and pinouts
 ├── ref/                  # Reference projects (IBM_Wheelwriter_Teletype, wheelwriter-interface)
@@ -83,6 +85,47 @@ If `clangd` reports false errors like `'stdlib.h' file not found` or random/newl
   "--extra-arg=-D__BSD_VISIBLE=0"
 ]
 ```
+
+## Heuristic machine (local LLM stand)
+
+The typewriter is meant to answer questions through an offline LLM that plays the "heuristic machine" from the Strugatskys' *Tale of the Troika*. The first step is a terminal stand on the computer; it is not connected to the typewriter yet.
+
+```bash
+./scripts/ask.sh                 # interactive: type a question, Ctrl-D to quit
+./scripts/ask.sh "Вопрос?"       # answer the given questions and exit
+./scripts/ask.sh --translit      # answers in Latin letters (the print wheel has no Cyrillic)
+./scripts/ask.sh --stats < llm/eval/questions.txt   # role test with generation speed
+```
+
+The stand (`host/ask.py`, Python standard library only) starts `llama-server` with the model, sends each question together with the persona from `llm/persona/` and stops the server on exit.
+
+### Setup
+
+Two files are needed. Neither is committed to the repository.
+
+**1. The model** — Gemma 3 4B, 4-bit quantization, 2.5 GB. It is published on Hugging Face in [ggml-org/gemma-3-4b-it-GGUF](https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF); the file is `gemma-3-4b-it-Q4_K_M.gguf`. No account is needed. Download it into `llm/models/`:
+
+```bash
+mkdir -p llm/models
+curl -L --fail -C - -o llm/models/gemma-3-4b-it-Q4_K_M.gguf \
+  https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf
+```
+
+`-C -` resumes an interrupted download when the command is run again. The finished file is 2,489,757,856 bytes. To keep the model elsewhere, put its path in `NEONKA_MODEL`.
+
+**2. `llama-server`** from [llama.cpp](https://github.com/ggml-org/llama.cpp). The stand looks for it in `llm/bin/llama-server`, then on `PATH`; `NEONKA_LLAMA_SERVER` overrides both. Either install a packaged llama.cpp (for example `brew install llama.cpp`) or build it from source and copy `build/bin/llama-server` to `llm/bin/`:
+
+```bash
+git clone https://github.com/ggml-org/llama.cpp
+cmake -S llama.cpp -B llama.cpp/build -DBUILD_SHARED_LIBS=OFF
+cmake --build llama.cpp/build --config Release --target llama-server -j
+```
+
+The stand was tested with llama.cpp revision `fd36a77` on an Intel Mac (built with `-DGGML_METAL=OFF`, CPU only).
+
+The model needs about 4 GB of RAM. The first start takes around half a minute while the persona is read into the cache.
+
+Background, model comparison and open questions: [llm/CONTEXT.md](llm/CONTEXT.md) (in Russian).
 
 ## Status
 

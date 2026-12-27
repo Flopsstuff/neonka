@@ -23,6 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `host/` — Host-side utilities (computer to Teensy communication)
 - `docs/` — Wheelwriter protocol documentation
 - `hardware/` — Wiring diagrams, pinouts
+- `llm/` — LLM persona, model evaluation results and context notes
 - `.claude/skills/` — Claude Code skills
 
 ## Build & Development
@@ -44,6 +45,10 @@ Firmware listens for `REBOOT` command on serial to enter bootloader programmatic
 
 - `/flash` — build, upload, and verify firmware on Teensy
 - `/monitor [seconds]` — read serial output (default 5s, non-interactive)
+
+## LLM ("heuristic machine")
+
+The typewriter is meant to answer questions through an offline LLM playing the "heuristic machine" from the Strugatskys' *Tale of the Troika*. Read `llm/CONTEXT.md` before working on this: it holds the goal, the model choice (Gemma 3 4B), test results, the persona prompt and the open questions. Machine-specific paths (downloaded model, prebuilt `llama-server`) are in `llm/LOCAL.md`, which is not committed.
 
 ## Language
 
