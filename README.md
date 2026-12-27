@@ -90,6 +90,10 @@ If `clangd` reports false errors like `'stdlib.h' file not found` or random/newl
 
 The typewriter is meant to answer questions through an offline LLM that plays the "heuristic machine" from the Strugatskys' *Tale of the Troika*. The first step is a terminal stand on the computer; it is not connected to the typewriter yet.
 
+![The stand in a terminal, answering in Latin transliteration](docs/images/heuristic-machine.png)
+
+*A session with `--translit`: questions are typed in Russian, answers come out in Latin letters.*
+
 ```bash
 ./scripts/ask.sh                 # interactive: type a question, Ctrl-D to quit
 ./scripts/ask.sh "Вопрос?"       # answer the given questions and exit
